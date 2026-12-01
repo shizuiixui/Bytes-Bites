@@ -95,16 +95,21 @@ class _NotificationPageState extends State<NotificationPage> {
                 }
               }
 
-              // Check for Subscriptions Due Soon (7 days, 3 days, 1 day, and due today)
+              // Check for Overdue & Upcoming Subscriptions (overdue, due today, 1 day, 3 days, 7 days)
               for (var sub in subBox.values) {
-                if (sub.daysUntilDue >= 0 && sub.daysUntilDue <= 7) {
+                if (sub.daysUntilDue <= 7) {
                   String notifId =
                       'sub_${sub.key}_${sub.nextBillingDate.millisecondsSinceEpoch}';
                   currentNotificationIds.add(notifId);
 
                   String title;
                   String message;
-                  if (sub.daysUntilDue == 0) {
+                  if (sub.daysUntilDue < 0) {
+                    final overdueDays = sub.daysUntilDue.abs();
+                    title = "Bill Overdue";
+                    message =
+                        "Your ₱${sub.amount} bill for ${sub.name} is overdue by $overdueDays ${overdueDays == 1 ? 'day' : 'days'}.";
+                  } else if (sub.daysUntilDue == 0) {
                     title = "Bill Due Today";
                     message = "Your ₱${sub.amount} bill for ${sub.name} is due today.";
                   } else if (sub.daysUntilDue == 1) {

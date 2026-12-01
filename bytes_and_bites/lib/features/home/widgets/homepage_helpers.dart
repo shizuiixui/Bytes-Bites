@@ -114,7 +114,7 @@ class HomeHeader extends StatelessWidget {
 
               if (!hasUnread) {
                 for (var sub in HiveBoxManager.subscriptionsBox().values) {
-                  if (sub.daysUntilDue >= 0 && sub.daysUntilDue <= 3) {
+                  if (sub.daysUntilDue <= 7) {
                     String notifId =
                         'sub_${sub.key}_${sub.nextBillingDate.millisecondsSinceEpoch}';
                     if (!readNotifs.contains(notifId)) {
@@ -270,6 +270,159 @@ class _HomeCarouselState extends State<HomeCarousel> {
     super.dispose();
   }
 
+  // Mark as Paid Confirmation Dialog
+  void _showMarkAsPaidConfirmation(
+    BuildContext context,
+    SubscriptionModel sub,
+  ) {
+    bool recordAsExpense = true;
+    final DateTime newDueDate = sub.nextMonthBillingDate;
+    final String formattedNewDate = DateFormat(
+      'MMM dd, yyyy',
+    ).format(newDueDate);
+
+    showDialog(
+      context: context,
+      builder: (dialogContext) => StatefulBuilder(
+        builder: (context, setDialogState) {
+          return AlertDialog(
+            backgroundColor: Colors.white,
+            surfaceTintColor: Colors.transparent,
+            title: Text(
+              "Mark as Paid",
+              style: TextStyle(
+                fontFamily: 'Poppins',
+                fontWeight: FontWeight.bold,
+                fontSize: 18.sp,
+              ),
+            ),
+            content: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  "Mark ${sub.name} (₱${sub.amount.toStringAsFixed(2)}) as paid? The next billing date will move to $formattedNewDate.",
+                  style: TextStyle(
+                    fontFamily: 'Inter',
+                    fontSize: 14.sp,
+                    color: Colors.black87,
+                  ),
+                ),
+                SizedBox(height: 12.h),
+                InkWell(
+                  onTap: () {
+                    setDialogState(() {
+                      recordAsExpense = !recordAsExpense;
+                    });
+                  },
+                  borderRadius: BorderRadius.circular(8.r),
+                  child: Row(
+                    children: [
+                      SizedBox(
+                        width: 24.w,
+                        height: 24.w,
+                        child: Checkbox(
+                          value: recordAsExpense,
+                          activeColor: const Color(0xFF5A8C47),
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(4.r),
+                          ),
+                          onChanged: (value) {
+                            setDialogState(() {
+                              recordAsExpense = value ?? true;
+                            });
+                          },
+                        ),
+                      ),
+                      SizedBox(width: 8.w),
+                      Expanded(
+                        child: Text(
+                          "Also record as an expense",
+                          style: TextStyle(
+                            fontFamily: 'Inter',
+                            fontSize: 13.sp,
+                            color: Colors.black87,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(16.r),
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(dialogContext),
+                child: const Text(
+                  "Cancel",
+                  style: TextStyle(color: Colors.grey, fontFamily: 'Inter'),
+                ),
+              ),
+              TextButton(
+                onPressed: () async {
+                  // Cancel old notifications for this billing cycle
+                  await NotificationService().cancelSubscriptionAlerts(
+                    sub.name,
+                  );
+
+                  // Advance billing date by one month
+                  sub.nextBillingDate = newDueDate;
+                  await sub.save();
+
+                  // Reschedule notifications for the new billing date
+                  await NotificationService().scheduleSubscriptionAlerts(sub);
+
+                  // Optionally log as an expense
+                  if (recordAsExpense) {
+                    final expense = ExpenseModel(
+                      description: sub.name,
+                      amount: sub.amount,
+                      categoryName: 'Subscriptions',
+                      date: DateTime.now(),
+                    );
+                    await HiveBoxManager.expensesBox().add(expense);
+                  }
+
+                  if (dialogContext.mounted) {
+                    Navigator.pop(dialogContext);
+                  }
+                  if (mounted) {
+                    ScaffoldMessenger.of(this.context).showSnackBar(
+                      SnackBar(
+                        content: Text(
+                          recordAsExpense
+                              ? "${sub.name} marked as paid & logged as expense. Next due: $formattedNewDate"
+                              : "${sub.name} marked as paid. Next due: $formattedNewDate",
+                          style: const TextStyle(
+                            fontFamily: 'Inter',
+                            fontWeight: FontWeight.bold,
+                          ),
+                        ),
+                        backgroundColor: const Color(0xFF5A8C47),
+                        behavior: SnackBarBehavior.fixed,
+                      ),
+                    );
+                  }
+                },
+                child: const Text(
+                  "Confirm",
+                  style: TextStyle(
+                    color: Color(0xFF5A8C47),
+                    fontFamily: 'Inter',
+                    fontWeight: FontWeight.bold,
+                  ),
+                ),
+              ),
+            ],
+          );
+        },
+      ),
+    );
+  }
+
   //  Delete Confirmation Dialog
   void _showDeleteConfirmation(BuildContext context, dynamic sub) {
     showDialog(
@@ -411,8 +564,8 @@ class _HomeCarouselState extends State<HomeCarousel> {
                       String dueText = sub.daysUntilDue == 0
                           ? "Due Today"
                           : sub.daysUntilDue < 0
-                          ? "Overdue by ${sub.daysUntilDue.abs()} days"
-                          : "Due in ${sub.daysUntilDue} days";
+                          ? "Overdue by ${sub.daysUntilDue.abs()} ${sub.daysUntilDue.abs() == 1 ? 'day' : 'days'}"
+                          : "Due in ${sub.daysUntilDue} ${sub.daysUntilDue == 1 ? 'day' : 'days'}";
 
                       // Turns red if due within 3 days
                       Color dueColor = sub.daysUntilDue <= 3
@@ -456,13 +609,16 @@ class _HomeCarouselState extends State<HomeCarousel> {
                                     mainAxisAlignment:
                                         MainAxisAlignment.spaceBetween,
                                     children: [
-                                      Text(
-                                        sub.name,
-                                        style: TextStyle(
-                                          fontSize: 16.sp,
-                                          fontWeight: FontWeight.bold,
-                                          fontFamily: 'Inter',
-                                          color: Colors.black87,
+                                      Expanded(
+                                        child: Text(
+                                          sub.name,
+                                          overflow: TextOverflow.ellipsis,
+                                          style: TextStyle(
+                                            fontSize: 16.sp,
+                                            fontWeight: FontWeight.bold,
+                                            fontFamily: 'Inter',
+                                            color: Colors.black87,
+                                          ),
                                         ),
                                       ),
 
@@ -479,7 +635,12 @@ class _HomeCarouselState extends State<HomeCarousel> {
                                         ),
                                         color: Colors.white,
                                         onSelected: (value) {
-                                          if (value == 'edit') {
+                                          if (value == 'mark_paid') {
+                                            _showMarkAsPaidConfirmation(
+                                              context,
+                                              sub,
+                                            );
+                                          } else if (value == 'edit') {
                                             Navigator.push(
                                               context,
                                               MaterialPageRoute(
@@ -497,6 +658,27 @@ class _HomeCarouselState extends State<HomeCarousel> {
                                           }
                                         },
                                         itemBuilder: (BuildContext context) => [
+                                          PopupMenuItem(
+                                            value: 'mark_paid',
+                                            child: Row(
+                                              children: [
+                                                Icon(
+                                                  Icons.check_circle_rounded,
+                                                  color: const Color(
+                                                    0xFF5A8C47,
+                                                  ),
+                                                  size: 20.sp,
+                                                ),
+                                                SizedBox(width: 8.w),
+                                                const Text(
+                                                  "Mark as Paid",
+                                                  style: TextStyle(
+                                                    fontFamily: 'Inter',
+                                                  ),
+                                                ),
+                                              ],
+                                            ),
+                                          ),
                                           PopupMenuItem(
                                             value: 'edit',
                                             child: Row(
@@ -549,13 +731,69 @@ class _HomeCarouselState extends State<HomeCarousel> {
                                     ),
                                   ),
                                   const Spacer(),
-                                  Text(
-                                    dueText,
-                                    style: TextStyle(
-                                      fontSize: 12.sp,
-                                      fontFamily: 'Inter',
-                                      fontWeight: FontWeight.w600,
-                                      color: dueColor,
+                                  Padding(
+                                    padding: EdgeInsets.only(right: 8.w),
+                                    child: Row(
+                                      mainAxisAlignment:
+                                          MainAxisAlignment.spaceBetween,
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.center,
+                                      children: [
+                                        Flexible(
+                                          child: Text(
+                                            dueText,
+                                            overflow: TextOverflow.ellipsis,
+                                            style: TextStyle(
+                                              fontSize: 12.sp,
+                                              fontFamily: 'Inter',
+                                              fontWeight: FontWeight.w600,
+                                              color: dueColor,
+                                            ),
+                                          ),
+                                        ),
+                                        if (sub.daysUntilDue <= 7) ...[
+                                          SizedBox(width: 8.w),
+                                          GestureDetector(
+                                            onTap: () =>
+                                                _showMarkAsPaidConfirmation(
+                                                  context,
+                                                  sub,
+                                                ),
+                                            child: Container(
+                                              padding: EdgeInsets.symmetric(
+                                                horizontal: 10.w,
+                                                vertical: 5.h,
+                                              ),
+                                              decoration: BoxDecoration(
+                                                color: const Color(0xFFB0DB9C),
+                                                borderRadius:
+                                                    BorderRadius.circular(20.r),
+                                              ),
+                                              child: Row(
+                                                mainAxisSize: MainAxisSize.min,
+                                                children: [
+                                                  Icon(
+                                                    Icons.check_circle_rounded,
+                                                    size: 14.sp,
+                                                    color: Colors.black87,
+                                                  ),
+                                                  SizedBox(width: 4.w),
+                                                  Text(
+                                                    "Mark as Paid",
+                                                    style: TextStyle(
+                                                      fontSize: 11.sp,
+                                                      fontFamily: 'Inter',
+                                                      fontWeight:
+                                                          FontWeight.bold,
+                                                      color: Colors.black87,
+                                                    ),
+                                                  ),
+                                                ],
+                                              ),
+                                            ),
+                                          ),
+                                        ],
+                                      ],
                                     ),
                                   ),
                                 ],

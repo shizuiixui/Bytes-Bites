@@ -57,6 +57,10 @@ final List<ExpenseCategory> expenseCategories = [
     icon: Icons.local_grocery_store_rounded
   ),
   ExpenseCategory(
+    name: 'Subscriptions',
+    icon: Icons.subscriptions_rounded
+  ),
+  ExpenseCategory(
     name: 'Other', 
     icon: Icons.category_rounded
   ),
